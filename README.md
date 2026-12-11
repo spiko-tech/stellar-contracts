@@ -141,3 +141,29 @@ To get the compiled wasm code for integration test
 ```
 stellar contract fetch --id TOKEN_ID > token.wasm
 ```
+
+### Admin operations with the multisig
+
+Admin, owner and upgrade rights (PermissionManager `admin`, Token and Redemption `owner`) belong to a classic Stellar multisig account: 6 signers with weight 1, thresholds at 3, master key weight 0. Daily operations (mint, burn, whitelist, redemption) use the relayer roles and never go through the multisig.
+
+The multisig account must be the **source** of the transaction. Its signatures on the transaction then authorize the contract call, so there is no separate Soroban auth entry to sign.
+
+```
+# 1. Build and simulate (anyone can do it, no secret needed)
+stellar contract invoke --id CONTRACT_ID --source-account MULTISIG_ADDRESS --network mainnet --build-only \
+  -- FUNCTION --arg value > tx.xdr
+stellar tx simulate --source-account MULTISIG_ADDRESS --network mainnet < tx.xdr > tx-0.xdr
+
+# 2. Each signer adds a signature and passes the file to the next one (3 signatures needed)
+stellar tx sign --sign-with-ledger --network mainnet < tx-0.xdr > tx-1.xdr
+
+# 3. Send once 3 signatures are collected
+stellar tx send --network mainnet < tx-3.xdr
+```
+
+Notes:
+
+- When a function takes a `caller` or `operator` argument (`grant_role`, `revoke_role`, `upgrade`), pass the multisig address.
+- A signer can also sign with `--sign-with-key ACCOUNT_NAME` or `--sign-with-lab` (Stellar Lab).
+- Send no other transaction from the multisig account while signatures are being collected: the prepared transaction uses the next sequence number and would become invalid. Rebuild it if it expires.
+- Never call `renounce_ownership` on a Token or the Redemption: ownership and upgrade rights would be lost forever.
